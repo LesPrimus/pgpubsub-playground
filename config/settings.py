@@ -44,7 +44,6 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     # third party
     "pgtrigger",
-    "pgpubsub",
     # local
     "realtime",
     "shop",

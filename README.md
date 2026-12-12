@@ -1,7 +1,7 @@
 # pgpubsub-playground
 
-Sample Django project for trying out [django-pgpubsub](https://django-pgpubsub.readthedocs.io/),
-with [Centrifugo](https://centrifugal.dev/) for pushing real-time updates.
+Sample Django project that pushes database changes to clients in real time with
+[Centrifugo](https://centrifugal.dev/), using Postgres triggers and Centrifugo's outbox consumer.
 
 ## Services
 
@@ -11,9 +11,8 @@ with [Centrifugo](https://centrifugal.dev/) for pushing real-time updates.
 | `centrifugo` | Centrifugo v6 (admin UI, API, websocket) | http://localhost:8001                 |
 | `migrate`    | runs `manage.py migrate`, then exits   | –                                       |
 | `web`        | Django `runserver`                     | http://localhost:8000                   |
-| `listener`   | pgpubsub worker (`manage.py listen`)   | – (opt-in: `--profile worker`)          |
 
-`db` and `centrifugo` use stock images; `migrate`, `web` and `listener` are built from the
+`db` and `centrifugo` use stock images; `migrate` and `web` are built from the
 `Dockerfile`. Postgres data lives in the `pgdata` volume and survives `down`/`up`;
 `docker compose down -v` wipes it.
 

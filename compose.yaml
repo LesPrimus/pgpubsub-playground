@@ -66,17 +66,5 @@ services:
       centrifugo:
         condition: service_started
 
-  listener:
-    <<: *app
-    command: python manage.py listen
-    # opt-in until a channel exists (`listen` exits with ChannelNotFound otherwise):
-    # docker compose --profile worker up
-    profiles: ["worker"]
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      centrifugo:
-        condition: service_started
-
 volumes:
   pgdata:
