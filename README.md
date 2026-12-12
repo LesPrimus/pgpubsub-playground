@@ -56,6 +56,33 @@ This uses the `localhost:5433` / `localhost:8001` addresses from `.env`.
 
 http://localhost:8001, log in with `CENTRIFUGO_ADMIN_PASSWORD` from `.env`.
 
+## Publishing to Centrifugo via the outbox
+
+The `realtime` app owns the `centrifugo_outbox` table. Centrifugo's
+[PostgreSQL consumer](https://centrifugal.dev/docs/server/consumers) reads it, runs each row as
+a server API command (in insert order), then deletes the row. An insert trigger sends
+`pg_notify('centrifugo_partition_change', ...)` so Centrifugo picks rows up immediately instead
+of on its next poll.
+
+Rows are only seen once their transaction commits, so a rolled-back change publishes nothing.
+
+```python
+from realtime.models import CentrifugoOutbox
+
+CentrifugoOutbox.publish("inventory:low_stock", {"sku": "ABC", "stock": 3})
+```
+
+```sql
+INSERT INTO centrifugo_outbox (method, payload)
+VALUES ('publish', '{"channel": "inventory:low_stock", "data": {"sku": "ABC", "stock": 3}}');
+```
+
+To watch it arrive, open Centrifugo admin → **Tracing** and enter the channel name.
+
+The consumer is configured in `centrifugo/config.json`; its DSN comes from `compose.yaml`
+(`CENTRIFUGO_CONSUMERS_OUTBOX_POSTGRESQL_DSN`). If the table doesn't exist yet, Centrifugo logs
+errors and retries until `migrate` has run.
+
 ## Tooling
 
 - `uv run ruff check . && uv run ruff format .`

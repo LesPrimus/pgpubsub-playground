@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "pgtrigger",
     "pgpubsub",
     # local
+    "realtime",
     "shop",
 ]
 
