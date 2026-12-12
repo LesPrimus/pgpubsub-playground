@@ -1,0 +1,80 @@
+x-app: &app
+  build: .
+  image: pgpubsub-playground
+  env_file: .env
+  environment:
+    # inside the compose network services are reached by name, not localhost
+    DATABASE_URL: postgres://${POSTGRES_USER:-pubsub}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-pubsub}
+    CENTRIFUGO_API_URL: http://centrifugo:8000/api
+  volumes:
+    - .:/app
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pubsub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-pubsub}
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  centrifugo:
+    image: centrifugo/centrifugo:v6
+    command: centrifugo --config /centrifugo/config.json
+    environment:
+      CENTRIFUGO_HTTP_API_KEY: ${CENTRIFUGO_API_KEY:?set CENTRIFUGO_API_KEY in .env}
+      CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_SECRET:?set CENTRIFUGO_TOKEN_SECRET in .env}
+      CENTRIFUGO_ADMIN_PASSWORD: ${CENTRIFUGO_ADMIN_PASSWORD:?set CENTRIFUGO_ADMIN_PASSWORD in .env}
+      CENTRIFUGO_ADMIN_SECRET: ${CENTRIFUGO_ADMIN_SECRET:?set CENTRIFUGO_ADMIN_SECRET in .env}
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./centrifugo/config.json:/centrifugo/config.json:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+
+  migrate:
+    <<: *app
+    command: python manage.py migrate --noinput
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    command: python manage.py runserver 0.0.0.0:8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      centrifugo:
+        condition: service_started
+
+  listener:
+    <<: *app
+    command: python manage.py listen
+    # opt-in until a channel exists (`listen` exits with ChannelNotFound otherwise):
+    # docker compose --profile worker up
+    profiles: ["worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      centrifugo:
+        condition: service_started
+
+volumes:
+  pgdata:
