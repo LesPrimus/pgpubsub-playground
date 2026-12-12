@@ -1,0 +1,36 @@
+[project]
+name = "pgpubsub-playground"
+version = "0.1.0"
+requires-python = ">=3.15"
+dependencies = [
+    "django>=6.1.4",
+    "django-environ>=0.14.0",
+    "psycopg[binary]>=3.3.10",
+]
+
+[dependency-groups]
+dev = [
+    "django-types>=0.25.0",
+    "pre-commit>=4.7.0",
+    "ruff>=0.17.7",
+    "ty>=1.4.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+extend-exclude = ["*/migrations/*"]
+force-exclude = true
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ", "SIM", "RUF"]
+ignore = ["RUF012"]  # Django's Meta/admin class attributes are mutable by design
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.ty.environment]
+python = ".venv"
+
+[tool.ty.src]
+exclude = ["**/migrations/**"]
