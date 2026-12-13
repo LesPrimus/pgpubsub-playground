@@ -1,7 +1,7 @@
 # pgpubsub-playground
 
 Sample Django project that pushes database changes to clients in real time with
-[Centrifugo](https://centrifugal.dev/), using Postgres triggers and Centrifugo's outbox consumer.
+[Centrifugo](https://centrifugal.dev/), using Postgres triggers and a domain-events table.
 
 ## Services
 
@@ -55,32 +55,26 @@ This uses the `localhost:5433` / `localhost:8001` addresses from `.env`.
 
 http://localhost:8001, log in with `CENTRIFUGO_ADMIN_PASSWORD` from `.env`.
 
-## Publishing to Centrifugo via the outbox
+## Domain events
 
-The `realtime` app owns the `centrifugo_outbox` table. Centrifugo's
-[PostgreSQL consumer](https://centrifugal.dev/docs/server/consumers) reads it, runs each row as
-a server API command (in insert order), then deletes the row. An insert trigger sends
-`pg_notify('centrifugo_partition_change', ...)` so Centrifugo picks rows up immediately instead
-of on its next poll.
+The `events` app owns the `app_event` table: one row per change to a model row (`topic`,
+`type` = `created` / `updated` / `deleted`, `object_id`, and a `payload` of
+`{"old": ..., "new": ...}`). Rows are meant to be written by DB triggers in the same
+transaction as the change, so a rolled-back change leaves no event.
 
-Rows are only seen once their transaction commits, so a rolled-back change publishes nothing.
-
-```python
-from realtime.models import CentrifugoOutbox
-
-CentrifugoOutbox.publish("inventory:low_stock", {"sku": "ABC", "stock": 3})
-```
+A statement-level insert trigger on `app_event` sends one `pg_notify('app_events', '')` per
+`INSERT` statement (none if it inserted no rows). Postgres merges identical notifications within
+a transaction, so a listener gets one wake-up per commit and then reads the pending rows from
+the table (`Event.objects.pending()`); the notification carries no data.
 
 ```sql
-INSERT INTO centrifugo_outbox (method, payload)
-VALUES ('publish', '{"channel": "inventory:low_stock", "data": {"sku": "ABC", "stock": 3}}');
+-- watch it from psql
+LISTEN app_events;
 ```
 
-To watch it arrive, open Centrifugo admin → **Tracing** and enter the channel name.
-
-The consumer is configured in `centrifugo/config.json`; its DSN comes from `compose.yaml`
-(`CENTRIFUGO_CONSUMERS_OUTBOX_POSTGRESQL_DSN`). If the table doesn't exist yet, Centrifugo logs
-errors and retries until `migrate` has run.
+Bookkeeping columns (`attempts`, `next_attempt_at`, `processed_at`, `failed_at`, `last_error`)
+are there for the consumer, which isn't built yet. Events are visible read-only in the Django
+admin.
 
 ## Tooling
 

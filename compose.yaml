@@ -34,8 +34,6 @@ services:
       CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_SECRET:?set CENTRIFUGO_TOKEN_SECRET in .env}
       CENTRIFUGO_ADMIN_PASSWORD: ${CENTRIFUGO_ADMIN_PASSWORD:?set CENTRIFUGO_ADMIN_PASSWORD in .env}
       CENTRIFUGO_ADMIN_SECRET: ${CENTRIFUGO_ADMIN_SECRET:?set CENTRIFUGO_ADMIN_SECRET in .env}
-      # outbox consumer (see centrifugo/config.json); DSN kept out of the committed config
-      CENTRIFUGO_CONSUMERS_OUTBOX_POSTGRESQL_DSN: postgres://${POSTGRES_USER:-pubsub}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-pubsub}
     ports:
       - "8001:8000"
     volumes:

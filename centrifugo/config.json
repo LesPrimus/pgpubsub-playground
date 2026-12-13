@@ -14,17 +14,5 @@
         "name": "inventory"
       }
     ]
-  },
-  "consumers": [
-    {
-      "enabled": true,
-      "name": "outbox",
-      "type": "postgresql",
-      "postgresql": {
-        "outbox_table_name": "centrifugo_outbox",
-        "num_partitions": 1,
-        "partition_notification_channel": "centrifugo_partition_change"
-      }
-    }
-  ]
+  }
 }

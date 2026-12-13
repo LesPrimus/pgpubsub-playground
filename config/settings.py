@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     # third party
     "pgtrigger",
     # local
+    "events",
     "realtime",
     "shop",
 ]
