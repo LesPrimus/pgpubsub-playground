@@ -1,8 +1,8 @@
 """Domain events: published from app code, in the transaction that makes the change.
 
     # <app>/domain_events.py (imported by EventsConfig.ready)
-    @domain_event("order.placed")
-    class OrderPlaced(BaseModel):
+    class OrderPlaced(DomainEvent):
+        topic = "order.placed"
         order_id: int
 
     # a service
@@ -11,10 +11,10 @@
         publish(OrderPlaced(order_id=order.pk), object_id=str(order.pk))
 
 The event row commits or rolls back with the change, and `run_events` sends it to the
-`domain_event` signal (sender=the schema class) like it sends trigger events to `model_event`.
+`domain_event` signal (sender=the event class) like it sends trigger events to `model_event`.
 """
 
-from collections.abc import Callable
+from typing import Any, ClassVar
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db import DEFAULT_DB_ALIAS, transaction
@@ -23,33 +23,38 @@ from pydantic import BaseModel
 from . import emit
 from .models import Event
 
-registry: dict[str, type[BaseModel]] = {}  # topic -> schema
-_topics: dict[type[BaseModel], str] = {}  # schema -> topic
+registry: dict[str, type[DomainEvent]] = {}  # topic -> event class
 
 
-def domain_event[S: type[BaseModel]](topic: str) -> Callable[[S], S]:
-    """Declare a schema as the payload of domain events published under ``topic``."""
+class DomainEvent(BaseModel):
+    """Base class of domain events; each subclass that sets ``topic`` is registered under it.
 
-    def wrap(schema: S) -> S:
+    A subclass without its own ``topic`` is a shared base for others and can't be published.
+    """
+
+    topic: ClassVar[str]
+
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
+        super().__pydantic_init_subclass__(**kwargs)
+        topic = cls.__dict__.get("topic")
+        if topic is None:
+            return
         if topic in registry or topic in emit.registry:
             raise ImproperlyConfigured(f"Event topic {topic!r} is declared twice.")
-        registry[topic] = schema
-        _topics[schema] = topic
-        return schema
-
-    return wrap
+        registry[topic] = cls
 
 
-def publish(data: BaseModel, *, object_id: str = "", using: str = DEFAULT_DB_ALIAS) -> Event:
+def publish(data: DomainEvent, *, object_id: str = "", using: str = DEFAULT_DB_ALIAS) -> Event:
     """Write ``data`` to app_event; it commits or rolls back with the caller's transaction."""
     if not transaction.get_connection(using).in_atomic_block:
         # In autocommit the event would commit on its own, even if the change it reports fails.
         raise RuntimeError("publish() must be called inside transaction.atomic().")
-    topic = _topics.get(type(data))
-    if topic is None:
-        raise ImproperlyConfigured(f"{type(data).__name__} is not a @domain_event.")
+    cls = type(data)
+    if "topic" not in cls.__dict__:
+        raise ImproperlyConfigured(f"{cls.__name__} sets no topic, so it can't be published.")
     return Event.objects.using(using).create(
-        topic=topic,
+        topic=cls.topic,
         type=Event.Type.DOMAIN,
         object_id=object_id,
         payload=data.model_dump(mode="json"),  # e.g. Decimal -> str, like the triggers

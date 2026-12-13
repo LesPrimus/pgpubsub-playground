@@ -26,9 +26,7 @@ def dispatch(event: Event) -> None:
     if event.type == Event.Type.DOMAIN:
         schema = domain.registry.get(event.topic)
         if schema is None:
-            logger.warning(
-                "Event #%s: no @domain_event for topic %r, skipped", event.pk, event.topic
-            )
+            logger.warning("Event #%s: no DomainEvent for topic %r, skipped", event.pk, event.topic)
             return
         domain_event.send(sender=schema, event=event, data=schema.model_validate(event.payload))
         return

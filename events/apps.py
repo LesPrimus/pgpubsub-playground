@@ -9,5 +9,5 @@ class EventsConfig(AppConfig):
         from .emit import register_all
 
         register_all()
-        # Register every app's @domain_event schemas, in the web process and the worker alike.
+        # Register every app's DomainEvent classes, in the web process and the worker alike.
         autodiscover_modules("domain_events")

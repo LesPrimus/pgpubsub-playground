@@ -1,12 +1,11 @@
 from decimal import Decimal
 
-from pydantic import BaseModel
-
-from events.domain import domain_event
+from events.domain import DomainEvent
 
 
-@domain_event("order.placed")
-class OrderPlaced(BaseModel):
+class OrderPlaced(DomainEvent):
+    topic = "order.placed"
+
     order_id: int
     customer_id: int
     customer_email: str

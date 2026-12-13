@@ -9,8 +9,8 @@ from django.dispatch import Signal
 # processed, so a receiver's DB writes commit or roll back together with it.
 model_event = Signal()
 
-# Sent by `manage.py run_events` once per domain event, with sender=<the schema class>:
+# Sent by `manage.py run_events` once per domain event, with sender=<the DomainEvent class>:
 #   event: Event                      the app_event row
-#   data:  <schema>                   the payload, validated with the schema
+#   data:  <DomainEvent>              the payload, validated with the event class
 # Same transaction rules as model_event.
 domain_event = Signal()
