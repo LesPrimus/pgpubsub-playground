@@ -1,7 +1,7 @@
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 
 from events.emit import Source
 
@@ -27,3 +27,9 @@ class OrderItemEventSchema(BaseModel):
     customer_email: Annotated[str | None, Source("order__customer__email")]
     product_sku: Annotated[str | None, Source("product__sku")]
     product_name: Annotated[str | None, Source("product__name")]
+
+    @computed_field
+    @property
+    def path(self) -> list[str]:
+        """Where the item sits: its order, then itself, e.g. ["order:89", "pk:78"]."""
+        return [f"order:{self.order_id}", f"pk:{self.id}"]
