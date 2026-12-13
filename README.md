@@ -72,6 +72,42 @@ the table (`Event.objects.pending()`); the notification carries no data.
 LISTEN app_events;
 ```
 
+### Emitting events from a model
+
+Declare `EmitEvents` on the model with a pydantic schema for the payload:
+
+```python
+# shop/schemas.py
+class ProductEventSchema(BaseModel):
+    id: int
+    sku: str
+    name: str
+    price: Decimal
+    stock: int
+    low_stock_threshold: int
+
+
+# shop/models.py
+class Product(models.Model):
+    ...
+    events = EmitEvents(ProductEventSchema)  # topic "product"; created, updated and deleted
+```
+
+It generates three statement-level triggers (`emit_created`, `emit_updated`, `emit_deleted`)
+that copy the schema's columns into the payload, and registers them with pgtrigger, so
+`makemigrations` creates them and recreates them whenever the schema changes. Options:
+`EmitEvents(schema, topic="...", on={Event.Type.CREATED, ...})`.
+
+- Every schema field must be a concrete column of the model (a foreign key by its attname,
+  e.g. `customer_id`); anything else fails at startup. Decimal columns are stored as strings.
+- `updated` events are only written when a schema column changed, so a save that only bumps
+  `updated_at` (not in the schema) writes nothing.
+- A `bulk_create` / `update()` / `delete()` of N rows runs each trigger once and writes N events.
+- `Product.events` is a queryset of all product events, `product.events` of one product's.
+- Not captured: `TRUNCATE`, and updates that change the primary key.
+- The trigger SQL references `app_event`, which Django can't see: a model's first migration
+  with `EmitEvents` must depend on `("events", "0001_initial")` (add it by hand).
+
 Bookkeeping columns (`attempts`, `next_attempt_at`, `processed_at`, `failed_at`, `last_error`)
 are there for the consumer, which isn't built yet. Events are visible read-only in the Django
 admin.

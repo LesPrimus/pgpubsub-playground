@@ -4,6 +4,10 @@ from typing import TYPE_CHECKING, ClassVar
 from django.db import models
 from django.db.models import F, Sum
 
+from events.emit import EmitEvents
+
+from .schemas import ProductEventSchema
+
 if TYPE_CHECKING:
     from django.db.models.manager import RelatedManager
 
@@ -31,6 +35,8 @@ class Product(models.Model):
     stock = models.PositiveIntegerField(default=0)
     low_stock_threshold = models.PositiveIntegerField(default=5)
     updated_at = models.DateTimeField(auto_now=True)
+
+    events = EmitEvents(ProductEventSchema)
 
     class Meta:
         ordering = ["name"]
