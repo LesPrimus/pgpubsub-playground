@@ -11,9 +11,10 @@ from datetime import timedelta
 from django.db import close_old_connections, transaction
 from django.utils import timezone
 
+from . import domain
 from .emit import registry
 from .models import Event
-from .signals import model_event
+from .signals import domain_event, model_event
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,15 @@ MAX_BACKOFF = timedelta(minutes=5)
 
 
 def dispatch(event: Event) -> None:
+    if event.type == Event.Type.DOMAIN:
+        schema = domain.registry.get(event.topic)
+        if schema is None:
+            logger.warning(
+                "Event #%s: no @domain_event for topic %r, skipped", event.pk, event.topic
+            )
+            return
+        domain_event.send(sender=schema, event=event, data=schema.model_validate(event.payload))
+        return
     emitter = registry.get(event.topic)
     if emitter is None:
         logger.warning("Event #%s: no EmitEvents for topic %r, skipped", event.pk, event.topic)

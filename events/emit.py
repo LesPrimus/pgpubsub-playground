@@ -75,7 +75,9 @@ class EmitEvents:
         _declared.append(self)
 
     def register(self) -> None:
-        if self.topic in registry:
+        from .domain import registry as domain_registry  # domain imports this module
+
+        if self.topic in registry or self.topic in domain_registry:
             raise ImproperlyConfigured(f"Event topic {self.topic!r} is declared twice.")
         registry[self.topic] = self
         for trigger in self.triggers():

@@ -17,20 +17,27 @@ class EventQuerySet(models.QuerySet["Event"]):
 
 
 class Event(models.Model):
-    """A change to a model row, written by DB triggers in the same transaction."""
+    """Something that happened, written in the same transaction as the change itself.
+
+    Either a change to a model row, written by DB triggers (see events/emit.py), or a domain
+    event published from app code (see events/domain.py).
+    """
 
     class Type(models.TextChoices):
         CREATED = "created", "Created"
         UPDATED = "updated", "Updated"
         DELETED = "deleted", "Deleted"
+        DOMAIN = "domain", "Domain"  # published from app code, see events/domain.py
 
     objects: ClassVar[models.Manager[Event, EventQuerySet]] = EventQuerySet.as_manager()
 
     id = models.BigAutoField(primary_key=True)
-    topic = models.TextField()  # e.g. "product"
+    topic = models.TextField()  # e.g. "product", "order.placed"
     type = models.CharField(max_length=16, choices=Type)
-    object_id = models.TextField()  # pk of the changed row, as text
-    payload = models.JSONField()  # {"old": {...} | null, "new": {...} | null}
+    # pk of the changed row, as text; "" for a domain event not about a single row
+    object_id = models.TextField(blank=True, default="", db_default="")
+    # change events: {"old": {...} | null, "new": {...} | null}; domain events: the schema's data
+    payload = models.JSONField()
     # DB-side defaults: rows are inserted by triggers via plain SQL.
     created_at = models.DateTimeField(db_default=Now())
     next_attempt_at = models.DateTimeField(db_default=Now())
