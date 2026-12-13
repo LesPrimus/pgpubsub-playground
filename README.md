@@ -11,8 +11,9 @@ Sample Django project that pushes database changes to clients in real time with
 | `centrifugo` | Centrifugo v6 (admin UI, API, websocket) | http://localhost:8001                 |
 | `migrate`    | runs `manage.py migrate`, then exits   | –                                       |
 | `web`        | Django `runserver`                     | http://localhost:8000                   |
+| `events`     | `manage.py run_events` (event worker)  | –                                       |
 
-`db` and `centrifugo` use stock images; `migrate` and `web` are built from the
+`db` and `centrifugo` use stock images; `migrate`, `web` and `events` are built from the
 `Dockerfile`. Postgres data lives in the `pgdata` volume and survives `down`/`up`;
 `docker compose down -v` wipes it.
 
@@ -29,7 +30,7 @@ Choose one of the two ways to run it.
 ### Everything in Docker
 
 ```bash
-docker compose up --build                            # db, centrifugo, migrate, web
+docker compose up --build                            # db, centrifugo, migrate, web, events
 docker compose exec web python manage.py seed
 docker compose exec web python manage.py createsuperuser
 ```
@@ -47,6 +48,7 @@ uv run python manage.py migrate
 uv run python manage.py seed
 uv run python manage.py createsuperuser
 uv run python manage.py runserver
+uv run python manage.py run_events    # in another terminal
 ```
 
 This uses the `localhost:5433` / `localhost:8001` addresses from `.env`.
@@ -134,9 +136,47 @@ The triggers `LEFT JOIN` the related tables (each path once, shared between fiel
 - Triggers are built in `EventsConfig.ready()`, once all models are loaded, since following a
   foreign key needs the related model.
 
-Bookkeeping columns (`attempts`, `next_attempt_at`, `processed_at`, `failed_at`, `last_error`)
-are there for the consumer, which isn't built yet. Events are visible read-only in the Django
-admin.
+### Processing events: `run_events`
+
+`manage.py run_events` (the `events` compose service) delivers each event to receivers of the
+`model_event` signal, sent with the model class as `sender`:
+
+```python
+from django.dispatch import receiver
+
+from events.models import Event
+from events.signals import model_event
+from shop.models import Product
+
+
+@receiver(model_event, sender=Product)
+async def on_product(sender, event, type, old, new, **kwargs):  # a plain `def` works too
+    if type == Event.Type.UPDATED and new.stock <= new.low_stock_threshold < old.stock:
+        await StockAlert.objects.acreate(product_id=new.id, stock=new.stock)
+```
+
+`old` / `new` are the payload validated with the model's `EmitEvents` schema (or `None`).
+
+How it runs:
+
+- An asyncio loop `LISTEN`s on `app_events` with an async psycopg connection; it wakes on a
+  NOTIFY or every `--poll-interval` seconds (default 5), and on start it first catches up on
+  anything left pending. It reconnects with backoff if the connection drops and stops cleanly
+  on SIGINT/SIGTERM.
+- Django has no async transactions, so batches (`--batch-size`, default 100) run in Django's
+  thread-sensitive worker: claim with `SELECT ... FOR UPDATE SKIP LOCKED`, send the signal per
+  event inside a savepoint, mark the results. Async receivers are awaited from there, run
+  concurrently per event, and their async ORM calls land on that same thread and transaction.
+- So **every receiver's DB writes commit together with the event being marked processed**, or
+  roll back with it. External side effects (HTTP, email) are not rolled back: keep them
+  idempotent, as a failed event is retried.
+- A failing receiver rolls back that event only. It is retried after 2, 4, 8, ... seconds (up
+  to 5 minutes); after 10 attempts it gets `failed_at` and is left alone. `last_error` holds
+  the exception. Events are visible read-only in the Django admin.
+- Events are processed in id order by one worker. `SKIP LOCKED` makes several workers safe, at
+  the cost of strict ordering.
+- In async receivers, load relations up front (`select_related`): lazy FK access raises
+  `SynchronousOnlyOperation` there.
 
 ## Tooling
 

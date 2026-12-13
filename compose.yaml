@@ -64,5 +64,13 @@ services:
       centrifugo:
         condition: service_started
 
+  events:
+    <<: *app
+    # no autoreload: `docker compose restart events` after code changes
+    command: python manage.py run_events
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
 volumes:
   pgdata:
