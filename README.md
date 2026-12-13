@@ -99,7 +99,8 @@ that copy the schema's columns into the payload, and registers them with pgtrigg
 `EmitEvents(schema, topic="...", on={Event.Type.CREATED, ...})`.
 
 - Every schema field must be a concrete column of the model (a foreign key by its attname,
-  e.g. `customer_id`); anything else fails at startup. Decimal columns are stored as strings.
+  e.g. `customer_id`) or have a `Source` (below); anything else fails at startup. Decimal
+  columns are stored as strings.
 - `updated` events are only written when a schema column changed, so a save that only bumps
   `updated_at` (not in the schema) writes nothing.
 - A `bulk_create` / `update()` / `delete()` of N rows runs each trigger once and writes N events.
@@ -107,6 +108,31 @@ that copy the schema's columns into the payload, and registers them with pgtrigg
 - Not captured: `TRUNCATE`, and updates that change the primary key.
 - The trigger SQL references `app_event`, which Django can't see: a model's first migration
   with `EmitEvents` must depend on `("events", "0001_initial")` (add it by hand).
+
+#### Values from related rows: `Source`
+
+A field can copy a column of a related row by following forward foreign keys (and one-to-one
+fields), using Django lookup syntax:
+
+```python
+class OrderItemEventSchema(BaseModel):
+    id: int
+    quantity: int
+    customer_name: Annotated[str | None, Source("order__customer__name")]
+    product_sku: Annotated[str | None, Source("product__sku")]
+```
+
+The triggers `LEFT JOIN` the related tables (each path once, shared between fields).
+
+- The type must allow `None`: a nullable FK, or a deferred FK constraint whose target isn't
+  inserted yet in the transaction, yields NULL.
+- Values are a snapshot taken when *this* row changes. Renaming the customer writes no
+  `OrderItem` event; the next item change carries the new name. To react to the rename
+  itself, put `EmitEvents` on `Customer`.
+- Reverse relations and many-to-many can't be followed. A path ending at a foreign key
+  (`order__customer`) gives its id.
+- Triggers are built in `EventsConfig.ready()`, once all models are loaded, since following a
+  foreign key needs the related model.
 
 Bookkeeping columns (`attempts`, `next_attempt_at`, `processed_at`, `failed_at`, `last_error`)
 are there for the consumer, which isn't built yet. Events are visible read-only in the Django
